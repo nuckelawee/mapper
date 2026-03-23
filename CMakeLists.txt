@@ -18,6 +18,12 @@ qt_add_executable(appmapper
     src/domain/Author.h
     src/domain/Genre.h
     src/domain/Book.h
+    src/mapper/AuthorMapper.h
+    src/mapper/AuthorMapper.cpp
+    src/mapper/GenreMapper.h
+    src/mapper/GenreMapper.cpp
+    src/mapper/BookMapper.h
+    src/mapper/BookMapper.cpp
 )
 
 qt_add_qml_module(appmapper

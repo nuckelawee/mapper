@@ -1,6 +1,9 @@
 #pragma once
 
 #include "domain/Book.h"
+#include "mapper/BookMapper.h"
+#include "mapper/AuthorMapper.h"
+#include "mapper/GenreMapper.h"
 
 #include <QAbstractListModel>
 #include <QQmlEngine>
@@ -58,4 +61,8 @@ private:
     std::vector<Book> m_books;
     std::vector<Book> m_allBooks;
     int m_currentIndex = -1;
+
+    BookMapper m_bookMapper;
+    AuthorMapper m_authorMapper;
+    GenreMapper m_genreMapper;
 };

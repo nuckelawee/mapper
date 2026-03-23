@@ -1,9 +1,5 @@
 #include "BookModel.h"
 
-#include <QSqlQuery>
-#include <QSqlError>
-#include <QVariant>
-
 BookModel::BookModel(QObject *parent)
     : QAbstractListModel(parent)
 {
@@ -80,16 +76,16 @@ QString BookModel::currentAuthors() const
     return names.join(", ");
 }
 
-// --- SQL-запросы прямо в модели ---
+// --- Все данные получаем через Mapper-ы, никакого SQL ---
 
 QVariantList BookModel::allGenres() const
 {
     QVariantList list;
-    QSqlQuery q("SELECT id, name FROM genres ORDER BY name");
-    while (q.next()) {
+    auto genres = const_cast<GenreMapper&>(m_genreMapper).findAll();
+    for (const auto &g : genres) {
         QVariantMap m;
-        m["id"] = q.value(0).toInt();
-        m["name"] = q.value(1).toString();
+        m["id"] = g.id;
+        m["name"] = QString::fromStdString(g.name);
         list.append(m);
     }
     return list;
@@ -98,11 +94,11 @@ QVariantList BookModel::allGenres() const
 QVariantList BookModel::allAuthors() const
 {
     QVariantList list;
-    QSqlQuery q("SELECT id, name FROM authors ORDER BY name");
-    while (q.next()) {
+    auto authors = const_cast<AuthorMapper&>(m_authorMapper).findAll();
+    for (const auto &a : authors) {
         QVariantMap m;
-        m["id"] = q.value(0).toInt();
-        m["name"] = q.value(1).toString();
+        m["id"] = a.id;
+        m["name"] = QString::fromStdString(a.name);
         list.append(m);
     }
     return list;
@@ -110,20 +106,14 @@ QVariantList BookModel::allAuthors() const
 
 void BookModel::addBook(const QString &title, int year, int genreId, const QVariantList &authorIds)
 {
-    QSqlQuery q;
-    q.prepare("INSERT INTO books (title, year, genre_id) VALUES (?, ?, ?)");
-    q.addBindValue(title);
-    q.addBindValue(year);
-    q.addBindValue(genreId);
-    q.exec();
-    int bookId = q.lastInsertId().toInt();
+    Book book;
+    book.title = title.toStdString();
+    book.year = year;
+    book.genre = m_genreMapper.findById(genreId);
+    for (const auto &v : authorIds)
+        book.authors.push_back(m_authorMapper.findById(v.toInt()));
 
-    for (const auto &v : authorIds) {
-        q.prepare("INSERT INTO book_authors (book_id, author_id) VALUES (?, ?)");
-        q.addBindValue(bookId);
-        q.addBindValue(v.toInt());
-        q.exec();
-    }
+    m_bookMapper.insert(book);
 
     beginResetModel();
     reload();
@@ -134,24 +124,15 @@ void BookModel::addBook(const QString &title, int year, int genreId, const QVari
 
 void BookModel::updateBook(int bookId, const QString &title, int year, int genreId, const QVariantList &authorIds)
 {
-    QSqlQuery q;
-    q.prepare("UPDATE books SET title = ?, year = ?, genre_id = ? WHERE id = ?");
-    q.addBindValue(title);
-    q.addBindValue(year);
-    q.addBindValue(genreId);
-    q.addBindValue(bookId);
-    q.exec();
+    Book book;
+    book.id = bookId;
+    book.title = title.toStdString();
+    book.year = year;
+    book.genre = m_genreMapper.findById(genreId);
+    for (const auto &v : authorIds)
+        book.authors.push_back(m_authorMapper.findById(v.toInt()));
 
-    q.prepare("DELETE FROM book_authors WHERE book_id = ?");
-    q.addBindValue(bookId);
-    q.exec();
-
-    for (const auto &v : authorIds) {
-        q.prepare("INSERT INTO book_authors (book_id, author_id) VALUES (?, ?)");
-        q.addBindValue(bookId);
-        q.addBindValue(v.toInt());
-        q.exec();
-    }
+    m_bookMapper.update(book);
 
     beginResetModel();
     reload();
@@ -162,14 +143,7 @@ void BookModel::updateBook(int bookId, const QString &title, int year, int genre
 
 void BookModel::removeBook(int bookId)
 {
-    QSqlQuery q;
-    q.prepare("DELETE FROM book_authors WHERE book_id = ?");
-    q.addBindValue(bookId);
-    q.exec();
-
-    q.prepare("DELETE FROM books WHERE id = ?");
-    q.addBindValue(bookId);
-    q.exec();
+    m_bookMapper.remove(bookId);
 
     beginResetModel();
     reload();
@@ -226,41 +200,6 @@ void BookModel::filterBooks(const QString &search)
 
 void BookModel::reload()
 {
-    m_allBooks.clear();
-
-    QSqlQuery q(
-        "SELECT b.id, b.title, b.year, g.id, g.name "
-        "FROM books b "
-        "LEFT JOIN genres g ON b.genre_id = g.id "
-        "ORDER BY b.title"
-    );
-
-    while (q.next()) {
-        Book book;
-        book.id = q.value(0).toInt();
-        book.title = q.value(1).toString().toStdString();
-        book.year = q.value(2).toInt();
-        book.genre.id = q.value(3).toInt();
-        book.genre.name = q.value(4).toString().toStdString();
-
-        // Загрузка авторов — ещё один SQL-запрос прямо здесь
-        QSqlQuery aq;
-        aq.prepare(
-            "SELECT a.id, a.name FROM authors a "
-            "JOIN book_authors ba ON a.id = ba.author_id "
-            "WHERE ba.book_id = ? ORDER BY a.name"
-        );
-        aq.addBindValue(book.id);
-        aq.exec();
-        while (aq.next()) {
-            Author a;
-            a.id = aq.value(0).toInt();
-            a.name = aq.value(1).toString().toStdString();
-            book.authors.push_back(a);
-        }
-
-        m_allBooks.push_back(book);
-    }
-
+    m_allBooks = m_bookMapper.findAll();
     m_books = m_allBooks;
 }
