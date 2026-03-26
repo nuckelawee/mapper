@@ -1,0 +1,96 @@
+@startuml no-pattern
+skinparam classAttributeIconSize 0
+skinparam classFontSize 14
+skinparam defaultFontSize 12
+skinparam packageStyle rectangle
+
+title Версия без паттерна Mapper
+
+package "Domain" #EEFFEE {
+    class Author {
+        +id : int
+        +name : string
+    }
+
+    class Genre {
+        +id : int
+        +name : string
+    }
+
+    class Book {
+        +id : int
+        +title : string
+        +year : int
+        +genre : Genre
+        +authors : vector<Author>
+    }
+
+    Book *-- Genre
+    Book *-- "*" Author
+}
+
+package "Database Layer" #FFEEDD {
+    class Database <<static>> {
+        +{static} initialize() : bool
+        -{static} createTables(db : QSqlDatabase&) : bool
+        -{static} seedData(db : QSqlDatabase&) : bool
+    }
+
+    database "SQLite" as db {
+        entity authors
+        entity genres
+        entity books
+        entity book_authors
+    }
+}
+
+package "Presentation" #DDEEFF {
+    class BookModel <<QAbstractListModel>> {
+        -m_books : vector<Book>
+        -m_allBooks : vector<Book>
+        -m_currentIndex : int
+        __Qt Model__
+        +rowCount() : int
+        +data(index, role) : QVariant
+        +roleNames() : QHash
+        __Properties__
+        +currentTitle : QString
+        +currentYear : int
+        +currentGenre : QString
+        +currentAuthors : QString
+        __SQL прямо внутри__
+        +allGenres() : QVariantList
+        +allAuthors() : QVariantList
+        +addBook(title, year, genreId, authorIds)
+        +updateBook(bookId, title, year, genreId, authorIds)
+        +removeBook(bookId)
+        +filterBooks(search)
+        -reload()
+    }
+
+    component "Main.qml" as qml
+}
+
+BookModel --> Book : содержит\nvector<Book>
+BookModel --> Author : знает о структуре
+BookModel --> Genre : знает о структуре
+
+BookModel ..> db : <b>SQL напрямую</b>\nSELECT / INSERT /\nUPDATE / DELETE\n(QSqlQuery внутри методов)
+
+qml --> BookModel : использует\n(как модель данных)
+
+note right of BookModel
+  <b>Проблема:</b>
+  BookModel одновременно:
+  — Qt-модель для QML
+  — содержит SQL-запросы
+  — знает структуру таблиц
+  — знает про JOIN и book_authors
+  — собирает доменные объекты из строк БД
+
+  SQL размазан по методам:
+  reload(), addBook(), updateBook(),
+  removeBook(), allGenres(), allAuthors()
+end note
+
+@enduml

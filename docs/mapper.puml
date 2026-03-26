@@ -1,0 +1,156 @@
+@startuml mapper
+skinparam classAttributeIconSize 0
+skinparam classFontSize 14
+skinparam defaultFontSize 12
+skinparam packageStyle rectangle
+
+title Версия с паттерном Mapper
+
+package "Domain" #EEFFEE {
+    class Author {
+        +id : int
+        +name : string
+    }
+
+    class Genre {
+        +id : int
+        +name : string
+    }
+
+    class Book {
+        +id : int
+        +title : string
+        +year : int
+        +genre : Genre
+        +authors : vector<Author>
+    }
+
+    Book *-- Genre
+    Book *-- "*" Author
+
+    note bottom of Book
+        Чистые структуры данных.
+        Не знают ни о SQL,
+        ни о Qt, ни о QML.
+    end note
+}
+
+package "Mapper Layer" #FFFFDD {
+    class AuthorMapper {
+        +findAll() : vector<Author>
+        +findById(id : int) : Author
+        +insert(author : Author&)
+        +update(author : const Author&)
+        +remove(id : int)
+    }
+
+    class GenreMapper {
+        +findAll() : vector<Genre>
+        +findById(id : int) : Genre
+        +insert(genre : Genre&)
+        +update(genre : const Genre&)
+        +remove(id : int)
+    }
+
+    class BookMapper {
+        +findAll() : vector<Book>
+        +findById(id : int) : Book
+        +insert(book : Book&)
+        +update(book : const Book&)
+        +remove(id : int)
+        -loadAuthorsForBook(bookId : int) : vector<Author>
+        -saveBookAuthors(bookId : int, authors : vector<Author>)
+    }
+}
+
+package "Database Layer" #FFEEDD {
+    class Database <<static>> {
+        +{static} initialize() : bool
+        -{static} createTables(db : QSqlDatabase&) : bool
+        -{static} seedData(db : QSqlDatabase&) : bool
+    }
+
+    database "SQLite" as db {
+        entity authors
+        entity genres
+        entity books
+        entity book_authors
+    }
+}
+
+package "Presentation" #DDEEFF {
+    class BookModel <<QAbstractListModel>> {
+        -m_books : vector<Book>
+        -m_allBooks : vector<Book>
+        -m_currentIndex : int
+        -m_bookMapper : BookMapper
+        -m_authorMapper : AuthorMapper
+        -m_genreMapper : GenreMapper
+        __Qt Model__
+        +rowCount() : int
+        +data(index, role) : QVariant
+        +roleNames() : QHash
+        __Properties__
+        +currentTitle : QString
+        +currentYear : int
+        +currentGenre : QString
+        +currentAuthors : QString
+        __Через Mapper (без SQL)__
+        +allGenres() : QVariantList
+        +allAuthors() : QVariantList
+        +addBook(title, year, genreId, authorIds)
+        +updateBook(bookId, title, year, genreId, authorIds)
+        +removeBook(bookId)
+        +filterBooks(search)
+        -reload()
+    }
+
+    component "Main.qml" as qml
+}
+
+' --- Связи ---
+
+' Presentation -> Mapper (только через интерфейс Mapper-ов)
+BookModel --> BookMapper : m_bookMapper
+BookModel --> AuthorMapper : m_authorMapper
+BookModel --> GenreMapper : m_genreMapper
+
+' Presentation -> Domain (работает с доменными объектами)
+BookModel --> Book : содержит\nvector<Book>
+
+' Mapper -> Domain (преобразует строки БД в объекты)
+BookMapper --> Book : создаёт /\nчитает
+AuthorMapper --> Author : создаёт /\nчитает
+GenreMapper --> Genre : создаёт /\nчитает
+
+' Mapper -> DB (SQL инкапсулирован здесь)
+BookMapper ..> db : SQL\n(SELECT+JOIN,\nINSERT, UPDATE,\nDELETE)
+AuthorMapper ..> db : SQL
+GenreMapper ..> db : SQL
+
+' QML -> Model
+qml --> BookModel : использует
+
+note right of BookMapper
+  <b>Паттерн Mapper:</b>
+  Весь SQL сосредоточен
+  в Mapper-классах.
+
+  BookMapper инкапсулирует:
+  — SELECT с JOIN (genres)
+  — many-to-many (book_authors)
+  — INSERT в несколько таблиц
+  — каскадный DELETE
+end note
+
+note bottom of BookModel
+  <b>BookModel не содержит SQL.</b>
+  reload() = m_bookMapper.findAll()
+  addBook() = m_bookMapper.insert(book)
+  removeBook() = m_bookMapper.remove(id)
+
+  Если заменить SQLite на REST API —
+  меняются только Mapper-ы.
+end note
+
+@enduml
